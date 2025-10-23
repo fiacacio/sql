@@ -1,0 +1,706 @@
+SELECT
+    x.*,
+    SUM(x.repr_vd_pct) OVER (PARTITION BY x.grupo_mc) AS REPR_VD,
+    SUM(x.variacao_pp) OVER (PARTITION BY x.grupo_mc) AS MC
+FROM
+(SELECT
+    x.*,
+    -- VALORES PARA O MAPA DE CALOR:
+    variacao_pp AS mc_liquida_pct,        -- M.C. Líq. (%)
+    perc_total_empresa AS repr_vd_pct     -- Repr. VD. (%)
+FROM
+(
+SELECT
+    x.*,
+    -- Percentuais de cada canal sobre o total da empresa
+    CASE 
+      WHEN x.total_empresa IS NULL OR x.total_empresa = 0 THEN 0
+      ELSE CASE 
+             WHEN (x.total_visita_mes_atual / NULLIF(x.total_empresa,0) * 100) < 1 
+               AND (x.total_visita_mes_atual / NULLIF(x.total_empresa,0) * 100) > 0 
+             THEN ROUND((x.total_visita_mes_atual / NULLIF(x.total_empresa,0) * 100), 3)
+             ELSE ROUND((x.total_visita_mes_atual / NULLIF(x.total_empresa,0) * 100), 2)
+           END
+    END AS pct_visita_empresa,
+
+    CASE 
+      WHEN x.total_empresa IS NULL OR x.total_empresa = 0 THEN 0
+      ELSE CASE 
+             WHEN (x.total_televendas_mes_atual / NULLIF(x.total_empresa,0) * 100) < 1 
+               AND (x.total_televendas_mes_atual / NULLIF(x.total_empresa,0) * 100) > 0 
+             THEN ROUND((x.total_televendas_mes_atual / NULLIF(x.total_empresa,0) * 100), 3)
+             ELSE ROUND((x.total_televendas_mes_atual / NULLIF(x.total_empresa,0) * 100), 2)
+           END
+    END AS pct_televendas_empresa,
+
+    CASE 
+      WHEN x.total_empresa IS NULL OR x.total_empresa = 0 THEN 0
+      ELSE CASE 
+             WHEN (x.total_site_mes_atual / NULLIF(x.total_empresa,0) * 100) < 1 
+               AND (x.total_site_mes_atual / NULLIF(x.total_empresa,0) * 100) > 0 
+             THEN ROUND((x.total_site_mes_atual / NULLIF(x.total_empresa,0) * 100), 3)
+             ELSE ROUND((x.total_site_mes_atual / NULLIF(x.total_empresa,0) * 100), 2)
+           END
+    END AS pct_site_empresa,
+
+    CASE 
+      WHEN x.total_empresa IS NULL OR x.total_empresa = 0 THEN 0
+      ELSE CASE 
+             WHEN (x.total_app_mes_atual / NULLIF(x.total_empresa,0) * 100) < 1 
+               AND (x.total_app_mes_atual / NULLIF(x.total_empresa,0) * 100) > 0 
+             THEN ROUND((x.total_app_mes_atual / NULLIF(x.total_empresa,0) * 100), 2)
+             ELSE ROUND((x.total_app_mes_atual / NULLIF(x.total_empresa,0) * 100), 2)
+           END
+    END AS pct_app_empresa,
+    
+    -- NOVAS COLUNAS: Percentual do período anterior
+    CASE 
+      WHEN x.total_empresa_anterior IS NULL OR x.total_empresa_anterior = 0 THEN 0
+      ELSE ROUND((x.total_rota_anterior / NULLIF(x.total_empresa_anterior,0) * 100), 3)
+    END AS perc_total_anterior_empresa,
+    
+    -- Variação entre os períodos (em pontos percentuais)
+    CASE 
+      WHEN x.total_empresa > 0 AND x.total_empresa_anterior > 0 THEN
+        ROUND(
+          (x.total_rota / NULLIF(x.total_empresa,0) * 100) - 
+          (x.total_rota_anterior / NULLIF(x.total_empresa_anterior,0) * 100), 
+          3
+        )
+      ELSE 0
+    END AS variacao_pp,
+    
+    -- Indicador de crescimento (1 = cresceu, 0 = manteve, -1 = caiu)
+ROUND(
+  ((x.total_rota / NULLIF(x.total_empresa,0)) - 
+   (x.total_rota_anterior / NULLIF(x.total_empresa_anterior,0))) * 100, 4) AS pct_crescimento
+
+FROM
+(
+SELECT
+    CASE 
+    WHEN x.rota = 'MOCOCA' THEN 1
+    WHEN x.rota = 'RIBEIRÃO' THEN 2
+    WHEN x.rota = 'FRANCA' THEN 3
+    WHEN x.rota = 'SANTA RITA (MICHELY)' THEN 4
+    WHEN x.rota = 'AGUAÍ (DAMARIS)' THEN 5
+    WHEN x.rota = 'LEME (JAIR)' THEN 6
+    WHEN x.rota = 'GUAIRA' THEN 7
+    WHEN x.rota = 'MOGI' THEN 8
+    WHEN x.rota = 'ROTA LIMEIRA' THEN 9
+    WHEN x.rota = 'AMPARO' THEN 10
+    WHEN x.rota = 'SÃO CARLOS (MARILI)' THEN 11
+    WHEN x.rota = 'VIALOG RIO PRETO' THEN 12
+    WHEN x.rota = 'VIALOG AMERICANA' THEN 13
+    WHEN x.rota = 'LELOLOG / TUPÃ' THEN 14
+    WHEN x.rota = 'BAURU / JAU' THEN 15
+    WHEN x.rota IN ('SEM ROTA','RISSO','VALE ') THEN 16
+    END AS prioridade,
+
+    CASE 
+    WHEN x.rota IN ('MOCOCA','RIBEIRÃO','FRANCA') THEN 1
+    WHEN x.rota IN ('SANTA RITA (MICHELY)','AGUAÍ (DAMARIS)','LEME (JAIR)','GUAIRA', 'MOGI') THEN 2
+    WHEN x.rota IN ('ROTA LIMEIRA' ,'AMPARO' ,'SÃO CARLOS (MARILI)') THEN 3
+    ELSE 4 END AS grupo_mc,
+    
+    x.*,
+    
+    CASE WHEN x.total_visita_mes_atual > 0 
+         THEN ROUND((x.visita_mes_atual / x.total_visita_mes_atual) * 100, 3) 
+         ELSE 0 END AS perc_visita,
+    
+    CASE WHEN x.total_televendas_mes_atual > 0 
+         THEN ROUND((x.televendas_mes_atual / x.total_televendas_mes_atual) * 100, 3) 
+         ELSE 0 END AS perc_televendas,
+    
+    CASE WHEN x.total_site_mes_atual > 0 
+         THEN ROUND((x.site_mes_atual / x.total_site_mes_atual) * 100, 3) 
+         ELSE 0 END AS perc_site,
+    
+    CASE WHEN x.total_app_mes_atual > 0 
+         THEN ROUND((x.app_mes_atual / x.total_app_mes_atual) * 100, 3) 
+         ELSE 0 END AS perc_app,
+    
+    CASE WHEN x.total_empresa > 0 
+         THEN ROUND((x.total_rota / x.total_empresa) * 100, 3) 
+         ELSE 0 END AS perc_total_empresa
+FROM (
+SELECT
+    x.*,
+    sum(x.visita_mes_atual)over() as total_visita_mes_atual,
+    sum(x.televendas_mes_atual)over() as total_televendas_mes_atual,
+    sum(x.site_mes_atual)over() as total_site_mes_atual,
+    sum(x.app_mes_atual)over() as total_app_mes_atual,
+    sum(x.total_rota)over() as total_empresa,
+    -- NOVOS CAMPOS: Totais do período anterior
+    sum(x.total_rota_anterior)over() as total_empresa_anterior
+FROM
+(SELECT 
+    x.rota,
+    round(sum(x.visita_mes_atual), 2) AS visita_mes_atual,
+    round(sum(x.televendas_mes_atual), 2) AS televendas_mes_atual,
+    round(sum(x.site_mes_atual), 2) AS site_mes_atual,
+    round(sum(x.app_mes_atual), 2) AS app_mes_atual,
+    round(sum(x.visita_mes_atual + x.televendas_mes_atual + x.app_mes_atual + x.site_mes_atual),2) AS total_rota,
+    -- NOVO CAMPO: Total da rota no período anterior
+    round(sum(x.visita_mes_anterior + x.televendas_mes_anterior + x.app_mes_anterior + x.site_mes_anterior),2) AS total_rota_anterior
+from
+	   (
+	   SELECT CASE WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%ADAMANTINA%SP%') then 'LELOLOG / TUPÃ'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%ADOLFO%SP%') then 'VIALOG RIO PRETO'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%AGUAI%SP%') then 'AGUAÍ (DAMARIS)'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%AGUAS%DA%PRATA%SP%') then 'AGUAÍ (DAMARIS)'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%AGUAS%DE%LINDOIA%SP%') then 'AMPARO'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%AGUAS%DE%SAO%PEDRO%SP%') then 'VIALOG AMERICANA'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%AGUDOS%SP%') then 'BAURU / JAU'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%ALFREDO%MARCONDES%SP%') then 'LELOLOG / TUPÃ'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%ALTAIR%SP%') then 'VIALOG RIO PRETO'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%ALTINOPOLIS%SP%') then 'FRANCA'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%ALUMINIO%SP%') then 'VIALOG AMERICANA'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%ALVARES%MACHADO%SP%') then 'LELOLOG / TUPÃ'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%AMERICANA%SP%') then 'VIALOG AMERICANA'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%AMERICO%BRASILIENSE%SP%') then 'SÃO CARLOS (MARILI)'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%AMERICO%DE%CAMPOS%SP%') then 'VIALOG RIO PRETO'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%AMPARO%SP%') then 'AMPARO'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%ANALANDIA%SP%') then 'SÃO CARLOS (MARILI)'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%ANDRADINA%SP%') then 'LELOLOG / TUPÃ'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%ANGATUBA%SP%') then 'VIALOG AMERICANA'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%ANHUMAS%SP%') then 'LELOLOG / TUPÃ'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%APARECIDA%D%OESTE%SP%') then 'VIALOG RIO PRETO'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%ARACARIGUAMA%SP%') then 'VIALOG AMERICANA'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%ARACATUBA%SP%') then 'BAURU / JAU'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%ARACOIABA%DA%SERRA%SP%') then 'VIALOG AMERICANA'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%ARAMINA%SP%') then 'GUAIRA'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%ARANDU%SP%') then 'VIALOG AMERICANA'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%ARARAQUARA%SP%') then 'SÃO CARLOS (MARILI)'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%ARARAS%SP%') then 'LEME (JAIR)'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%ARCO%IRIS%SP%') then 'LELOLOG / TUPÃ'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%AREALVA%SP%') then 'BAURU / JAU'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%AREIOPOLIS%SP%') then 'BAURU / JAU'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%ARIRANHA%SP%') then 'VIALOG RIO PRETO'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%ARTUR%NOGUEIRA%SP%') then 'VIALOG AMERICANA'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%ASSIS%SP%') then 'LELOLOG / TUPÃ'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%ATIBAIA%SP%') then 'VIALOG AMERICANA'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%AURIFLAMA%SP%') then 'VIALOG RIO PRETO'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%AVAI%SP%') then 'BAURU / JAU'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%AVANHANDAVA%SP%') then 'BAURU / JAU'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%AVARE%SP%') then 'BAURU / JAU'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%BADY%BASSIT%SP%') then 'VIALOG RIO PRETO'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%BALBINOS%SP%') then 'LELOLOG / TUPÃ'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%BALSAMO%SP%') then 'VIALOG RIO PRETO'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%BARAO%DE%ANTONINA%SP%') then 'EMERSON'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%BARIRI%SP%') then 'VIALOG RIO PRETO'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%BARRA%BONITA%SP%') then 'BAURU / JAU'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%BARRA%DO%CHAPEU%SP%') then 'EMERSON'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%BARRETOS%SP%') then 'VIALOG RIO PRETO'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%BARRINHA%SP%') then 'VIALOG RIO PRETO'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%BASTOS%SP%') then 'LELOLOG / TUPÃ'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%BATATAIS%SP%') then 'FRANCA'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%BAURU%SP%') then 'BAURU / JAU'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%BEBEDOURO%SP%') then 'VIALOG RIO PRETO'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%BERNARDINO%DE%CAMPOS%SP%') then 'LELOLOG / TUPÃ'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%BILAC%SP%') then 'LELOLOG / TUPÃ'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%BIRIGUI%SP%') then 'BAURU / JAU'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%BOA%ESPERANCA%DO%SUL%SP%') then 'VIALOG RIO PRETO'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%BOCAINA%SP%') then 'BAURU / JAU'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%BOFETE%SP%') then 'VIALOG AMERICANA'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%BOITUVA%SP%') then 'VIALOG AMERICANA'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%BOM%JESUS%DOS%PERDOES%SP%') then 'VIALOG AMERICANA'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%BOM%SUCESSO%DO%ITARARE%SP%') then 'EMERSON'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%BONFIM%PAULISTA%SP%') then 'RIBEIRÃO'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%BORBOREMA%SP%') then 'BAURU / JAU'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%BOTUCATU%SP%') then 'BAURU / JAU'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%BRAGANCA%PAULISTA%SP%') then 'VIALOG AMERICANA'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%BRAUNA%SP%') then 'BAURU / JAU'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%BREJO%ALEGRE%SP%') then 'LELOLOG / TUPÃ'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%BRODOWSKI%SP%') then 'RIBEIRÃO'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%BROTAS%SP%') then 'BAURU / JAU'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%BURITAMA%SP%') then 'VIALOG RIO PRETO'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%BURITIZAL%SP%') then 'GUAIRA'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%CABRALIA%PTA%SP%') then 'BAURU / JAU'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%CABREUVA%SP%') then 'VIALOG AMERICANA'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%CACAPAVA%SP%') then 'VALE '
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%CACONDE%SP%') then 'AGUAÍ (DAMARIS)'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%CAFELANDIA%SP%') then 'BAURU / JAU'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%CAIABU%SP%') then 'LELOLOG / TUPÃ'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%CAIUA%SP%') then 'LELOLOG / TUPÃ'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%CAJOBI%SP%') then 'VIALOG RIO PRETO'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%CAJURU%SP%') then 'SANTA RITA (MICHELY)'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%CAMPINA%DO%MONTE%ALEGRE%SP%') then 'VIALOG AMERICANA'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%CAMPINAS%SP%') then 'VIALOG AMERICANA'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%CAMPO%LIMPO%SP%') then 'VIALOG AMERICANA'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%CAMPOS%DO%JORDAO%SP%') then 'VALE '
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%CANDIDO%MOTA%SP%') then 'LELOLOG / TUPÃ'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%CANITAR%SP%') then 'LELOLOG / TUPÃ'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%CAPAO%BONITO%SP%') then 'EMERSON'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%CAPELA%DO%ALTO%SP%') then 'VIALOG AMERICANA'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%CAPIVARI%SP%') then 'VIALOG AMERICANA'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%CARAGUATATUBA%SP%') then 'VALE '
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%CARDOSO%SP%') then 'VIALOG RIO PRETO'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%CASA%BRANCA%SP%') then 'AGUAÍ (DAMARIS)'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%CASSIA%DOS%COQUEIROS%SP%') then 'SANTA RITA (MICHELY)'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%CASTILHO%SP%') then 'LELOLOG / TUPÃ'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%CATANDUVA%SP%') then 'VIALOG RIO PRETO'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%CATIGUA%SP%') then 'VIALOG RIO PRETO'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%CEDRAL%SP%') then 'VIALOG RIO PRETO'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%CERQUILHO%SP%') then 'VIALOG AMERICANA'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%CESARIO%LANGE%SP%') then 'VIALOG AMERICANA'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%CHARQUEADA%SP%') then 'VIALOG AMERICANA'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%CHAVANTES%SP%') then 'LELOLOG / TUPÃ'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%CLEMENTINA%SP%') then 'LELOLOG / TUPÃ'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%COLINA%SP%') then 'VIALOG RIO PRETO'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%CONCHAL%SP%') then 'LEME (JAIR)'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%CONCHAS%SP%') then 'VIALOG AMERICANA'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%CORDEIROPOLIS%SP%') then 'LEME (JAIR)'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%COROADOS%SP%') then 'LELOLOG / TUPÃ'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%CORONEL%MACEDO%SP%') then 'EMERSON'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%COSMOPOLIS%SP%') then 'ROTA LIMEIRA'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%COSMORAMA%SP%') then 'VIALOG RIO PRETO'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%COTIA%SP%') then 'VIALOG AMERICANA'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%CRAVINHOS%SP%') then 'RIBEIRÃO'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%CRISTAIS%PAULISTA%SP%') then 'FRANCA'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%DESCALVADO%SP%') then 'SÃO CARLOS (MARILI)'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%DIVINOLANDIA%SP%') then 'AGUAÍ (DAMARIS)'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%DOBRADA%SP%') then 'VIALOG RIO PRETO'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%DOIS%CORREGOS%SP%') then 'BAURU / JAU'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%DOURADO%SP%') then 'VIALOG RIO PRETO'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%DRACENA%SP%') then 'LELOLOG / TUPÃ'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%DUARTINA%SP%') then 'LELOLOG / TUPÃ'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%DUMONT%SP%') then 'RIBEIRÃO'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%ECHAPORA%SP%') then 'LELOLOG / TUPÃ'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%ELIAS%FAUSTO%SP%') then 'VIALOG AMERICANA'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%ELISIARIO%SP%') then 'VIALOG RIO PRETO'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%EMBAUBA%SP%') then 'VIALOG RIO PRETO'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%EMILIANOPOLIS%SP%') then 'LELOLOG / TUPÃ'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%ENGENHEIRO%COELHO%SP%') then 'ROTA LIMEIRA'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%ESPIRITO%SANTO%DO%PINHAL%SP%') then 'AGUAÍ (DAMARIS)'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%ESTIVA%GERBI%SP%') then 'MOGI'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%ESTRELA%DO%NORTE%SP%') then 'LELOLOG / TUPÃ'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%ESTRELA%D%OESTE%SP%') then 'VIALOG RIO PRETO'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%FARTURA%SP%') then 'EMERSON'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%FERNANDOPOLIS%SP%') then 'VIALOG RIO PRETO'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%FLORA%RICA%SP%') then 'LELOLOG / TUPÃ'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%FLORIDA%PAULISTA%SP%') then 'LELOLOG / TUPÃ'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%FRANCA%SP%') then 'FRANCA'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%FRONTEIRA%SP%') then 'VIALOG RIO PRETO'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%GABRIEL%MONTEIRO%SP%') then 'LELOLOG / TUPÃ'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%GALIA%SP%') then 'LELOLOG / TUPÃ'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%GARCA%SP%') then 'LELOLOG / TUPÃ'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%GAVIAO%PEIXOTO%SP%') then 'VIALOG RIO PRETO'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%GEN.SALGADO%SP%') then 'VIALOG RIO PRETO'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%GENERAL%SALGADO%SP%') then 'VIALOG RIO PRETO'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%GLICERIO%SP%') then 'BAURU / JAU'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%GUAICARA%SP%') then 'BAURU / JAU'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%GUAIMBE%SP%') then 'BAURU / JAU'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%GUAIRA%SP%') then 'GUAIRA'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%GUAPIACU%SP%') then 'VIALOG RIO PRETO'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%GUARA%SP%') then 'GUAIRA'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%GUARACAI%SP%') then 'LELOLOG / TUPÃ'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%GUARACI%SP%') then 'VIALOG RIO PRETO'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%GUARANTA%SP%') then 'BAURU / JAU'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%GUARARAPES%SP%') then 'BAURU / JAU'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%GUARAREMA%SP%') then 'VALE '
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%GUAREI%SP%') then 'VIALOG AMERICANA'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%GUARIBA%SP%') then 'VIALOG RIO PRETO'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%GUATAPARA%SP%') then 'VIALOG RIO PRETO'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%HERCULANDIA%SP%') then 'LELOLOG / TUPÃ'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%HORTOLANDIA%SP%') then 'VIALOG AMERICANA'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%IACANGA%SP%') then 'BAURU / JAU'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%IACRI%SP%') then 'LELOLOG / TUPÃ'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%IBATE%SP%') then 'SÃO CARLOS (MARILI)'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%IBIRA%SP%') then 'VIALOG RIO PRETO'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%IBIRAREMA%SP%') then 'LELOLOG / TUPÃ'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%IBITINGA%SP%') then 'BAURU / JAU'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%IBITIUVA%SP%') then 'VIALOG RIO PRETO'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%IBIUNA%SP%') then 'VIALOG AMERICANA'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%ICEM%SP%') then 'VIALOG RIO PRETO'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%IEPE%SP%') then 'LELOLOG / TUPÃ'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%IGARACU%DO%TIETE%SP%') then 'BAURU / JAU'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%IGARAI%SP%') then 'AGUAÍ (DAMARIS)'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%IGARAPAVA%SP%') then 'GUAIRA'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%ILHA%SOLTEIRA%SP%') then 'VIALOG RIO PRETO'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%ILHABELA%SP%') then 'VALE '
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%INDAIATUBA%SP%') then 'VIALOG AMERICANA'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%INDIANA%SP%') then 'LELOLOG / TUPÃ'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%INUBIA%PAULISTA%SP%') then 'LELOLOG / TUPÃ'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%IPAUSSU%SP%') then 'LELOLOG / TUPÃ'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%IPERO%SP%') then 'VIALOG AMERICANA'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%IPIGUA%SP%') then 'VIALOG RIO PRETO'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%IPUA%SP%') then 'GUAIRA'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%IRACEMAPOLIS%SP%') then 'ROTA LIMEIRA'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%IRAPUA%SP%') then 'VIALOG RIO PRETO'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%IRAPURU%SP%') then 'LELOLOG / TUPÃ'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%ITABERA%SP%') then 'EMERSON'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%ITAJOBI%SP%') then 'VIALOG RIO PRETO'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%ITAJU%SP%') then 'VIALOG RIO PRETO'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%ITAPETININGA%SP%') then 'VIALOG AMERICANA'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%ITAPEVA%SP%') then 'EMERSON'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%ITAPIRA%SP%') then 'AMPARO'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%ITAPOLIS%SP%') then 'BAURU / JAU'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%ITAPORANGA%SP%') then 'EMERSON'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%ITAPUI%SP%') then 'BAURU / JAU'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%ITARARE%SP%') then 'EMERSON'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%ITATIBA%SP%') then 'VIALOG AMERICANA'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%ITIRAPINA%SP%') then 'SÃO CARLOS (MARILI)'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%ITIRAPUA%SP%') then 'FRANCA'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%ITOBI%SP%') then 'AGUAÍ (DAMARIS)'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%ITU%SP%') then 'VIALOG AMERICANA'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%ITUPEVA%SP%') then 'VIALOG AMERICANA'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%ITUVERAVA%SP%') then 'GUAIRA'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%JABORANDI%SP%') then 'VIALOG RIO PRETO'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%JABOTICABAL%SP%') then 'VIALOG RIO PRETO'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%JACAREI%SP%') then 'VALE '
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%JACI%SP%') then 'VIALOG RIO PRETO'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%JAGUARIUNA%SP%') then 'AMPARO'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%JALES%SP%') then 'VIALOG RIO PRETO'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%JARDINOPOLIS%SP%') then 'RIBEIRÃO'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%JARINU%SP%') then 'VIALOG AMERICANA'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%JAU%SP%') then 'BAURU / JAU'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%JERIQUARA%SP%') then 'FRANCA'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%JOANOPOLIS%SP%') then 'VIALOG AMERICANA'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%JOAO%RAMALHO%SP%') then 'LELOLOG / TUPÃ'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%JOSE%BONIFACIO%SP%') then 'VIALOG RIO PRETO'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%JULIO%MESQUITA%SP%') then 'BAURU / JAU'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%JUMIRIM%SP%') then 'VIALOG AMERICANA'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%JUNDIAI%SP%') then 'VIALOG AMERICANA'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%JUNQUEIROPOLIS%SP%') then 'LELOLOG / TUPÃ'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%LARANJAL%SP%') then 'VIALOG AMERICANA'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%LEME%SP%') then 'LEME (JAIR)'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%LENCOIS%PAULISTA%SP%') then 'BAURU / JAU'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%LIMEIRA%SP%') then 'ROTA LIMEIRA'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%LINDOIA%SP%') then 'AMPARO'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%LINS%SP%') then 'BAURU / JAU'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%LOUVEIRA%SP%') then 'VIALOG AMERICANA'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%LUCELIA%SP%') then 'LELOLOG / TUPÃ'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%LUIZ%ANTONIO%SP%') then 'SANTA RITA (MICHELY)'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%LUIZIANIA%SP%') then 'LELOLOG / TUPÃ'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%LUPERCIO%SP%') then 'LELOLOG / TUPÃ'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%LUTECIA%SP%') then 'LELOLOG / TUPÃ'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%MACATUBA%SP%') then 'BAURU / JAU'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%MACAUBAL%SP%') then 'VIALOG RIO PRETO'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%MAIRINQUE%SP%') then 'VIALOG AMERICANA'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%MAIRIPORA%SP%') then 'VIALOG AMERICANA'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%MANDURI%SP%') then 'LELOLOG / TUPÃ'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%MARABA%PAULISTA%SP%') then 'LELOLOG / TUPÃ'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%MARACAI%SP%') then 'LELOLOG / TUPÃ'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%MARILIA%SP%') then 'LELOLOG / TUPÃ'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%MARTINOPOLIS%SP%') then 'LELOLOG / TUPÃ'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%MATAO%SP%') then 'VIALOG RIO PRETO'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%MENDONCA%SP%') then 'VIALOG RIO PRETO'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%MERIDIANO%SP%') then 'VIALOG RIO PRETO'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%MIGUELOPOLIS%SP%') then 'GUAIRA'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%MILAGRE%SP%') then 'MOCOCA'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%MINEIROS%DO%TIETE%SP%') then 'BAURU / JAU'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%MIRANDOPOLIS%SP%') then 'LELOLOG / TUPÃ'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%MIRANTE%DO%PARANAPANEMA%SP%') then 'LELOLOG / TUPÃ'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%MIRASSOL%SP%') then 'VIALOG RIO PRETO'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%MIRASSOLANDIA%SP%') then 'VIALOG RIO PRETO'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%MOCOCA%SP%') then 'MOCOCA'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%MOGI%GUACU%SP%') then 'MOGI'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%MOGI%MIRIM%SP%') then 'MOGI'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%MONCOES%SP%') then 'VIALOG RIO PRETO'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%MONTE%ALEGRE%DO%SUL%SP%') then 'AMPARO'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%MONTE%ALTO%SP%') then 'VIALOG RIO PRETO'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%MONTE%APRAZIVEL%SP%') then 'VIALOG RIO PRETO'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%MONTE%AZUL%PAULISTA%SP%') then 'VIALOG RIO PRETO'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%MONTE%CASTELO%SP%') then 'LELOLOG / TUPÃ'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%MONTE%MOR%SP%') then 'VIALOG AMERICANA'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%MONTEIRO%LOBATO%SP%') then 'VALE '
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%MORRO%AGUDO%SP%') then 'GUAIRA'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%MORUNGABA%SP%') then 'AMPARO'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%MURUTINGA%DO%SUL%SP%') then 'LELOLOG / TUPÃ'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%NANTES%SP%') then 'LELOLOG / TUPÃ'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%NARANDIBA%SP%') then 'LELOLOG / TUPÃ'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%NAZARE%PAULISTA%SP%') then 'VIALOG AMERICANA'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%NEVES%PAULISTA%SP%') then 'VIALOG RIO PRETO'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%NHANDEARA%SP%') then 'VIALOG RIO PRETO'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%NIPOA%SP%') then 'VIALOG RIO PRETO'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%NOVA%ALIANCA%SP%') then 'VIALOG RIO PRETO'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%NOVA%CAMPINA%SP%') then 'EMERSON'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%NOVA%CANAA%PAULISTA%SP%') then 'VIALOG RIO PRETO'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%NOVA%GRANADA%SP%') then 'VIALOG RIO PRETO'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%NOVA%GUATAPORANGA%SP%') then 'LELOLOG / TUPÃ'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%NOVA%INDEPENDENCIA%SP%') then 'LELOLOG / TUPÃ'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%NOVA%LUZITANIA%SP%') then 'VIALOG RIO PRETO'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%NOVA%ODESSA%SP%') then 'VIALOG AMERICANA'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%NOVAIS%SP%') then 'VIALOG RIO PRETO'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%NOVO%HORIZONTE%SP%') then 'VIALOG RIO PRETO'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%NUPORANGA%SP%') then 'GUAIRA'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%OCAUCU%SP%') then 'LELOLOG / TUPÃ'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%OLIMPIA%SP%') then 'VIALOG RIO PRETO'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%ONDA%VERDE%SP%') then 'VIALOG RIO PRETO'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%ORIENTE%SP%') then 'LELOLOG / TUPÃ'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%ORINDIUVA%SP%') then 'VIALOG RIO PRETO'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%ORLANDIA%SP%') then 'GUAIRA'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%OSCAR%BRESSANE%SP%') then 'LELOLOG / TUPÃ'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%OSVALDO%CRUZ%SP%') then 'LELOLOG / TUPÃ'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%OURINHOS%SP%') then 'LELOLOG / TUPÃ'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%OURO%VERDE%SP%') then 'LELOLOG / TUPÃ'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%OUROESTE%SP%') then 'LELOLOG / TUPÃ'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%PACAEMBU%SP%') then 'LELOLOG / TUPÃ'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%PALESTINA%SP%') then 'VIALOG RIO PRETO'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%PALMARES%PAULISTA%SP%') then 'VIALOG RIO PRETO'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%PALMEIRA%D%OESTE%SP%') then 'RISSO'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%PALMITAL%SP%') then 'LELOLOG / TUPÃ'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%PANORAMA%SP%') then 'LELOLOG / TUPÃ'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%PARAGUACU%PAULISTA%SP%') then 'LELOLOG / TUPÃ'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%PARAIBUNA%SP%') then 'VALE '
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%PARAISO%SP%') then 'VIALOG RIO PRETO'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%PARAPUA%SP%') then 'LELOLOG / TUPÃ'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%PARDINHO%SP%') then 'VIALOG AMERICANA'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%PARISI%SP%') then 'VIALOG RIO PRETO'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%PATROCINIO%PAULISTA%SP%') then 'FRANCA'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%PAULICEIA%SP%') then 'LELOLOG / TUPÃ'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%PAULINIA%SP%') then 'VIALOG AMERICANA'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%PAULO%DE%FARIA%SP%') then 'VIALOG RIO PRETO'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%PEDERNEIRAS%SP%') then 'BAURU / JAU'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%PEDRA%BELA%SP%') then 'AMPARO'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%PEDRANOPOLIS%SP%') then 'VIALOG RIO PRETO'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%PEDREGULHO%SP%') then 'FRANCA'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%PEDREIRA%SP%') then 'AMPARO'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%PEDRINHAS%PAULISTA%SP%') then 'LELOLOG / TUPÃ'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%PENAPOLIS%SP%') then 'BAURU / JAU'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%PEREIRA%BARRETO%SP%') then 'VIALOG RIO PRETO'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%PEREIRAS%SP%') then 'VIALOG AMERICANA'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%PIACATU%SP%') then 'LELOLOG / TUPÃ'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%PIEDADE%SP%') then 'VIALOG AMERICANA'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%PILAR%DO%SUL%SP%') then 'VIALOG AMERICANA'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%PINDAMONHANGABA%SP%') then 'VALE '
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%PINDORAMA%SP%') then 'VIALOG RIO PRETO'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%PINHALZINHO%SP%') then 'AMPARO'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%PIQUEROBI%SP%') then 'LELOLOG / TUPÃ'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%PIRACAIA%SP%') then 'VIALOG AMERICANA'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%PIRACICABA%SP%') then 'ROTA LIMEIRA'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%PIRAJUI%SP%') then 'LELOLOG / TUPÃ'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%PIRANGI%SP%') then 'VIALOG RIO PRETO'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%PIRAPOZINHO%SP%') then 'LELOLOG / TUPÃ'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%PIRASSUNUNGA%SP%') then 'SANTA RITA (MICHELY)'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%PIRATININGA%SP%') then 'BAURU / JAU'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%PITANGUEIRAS%SP%') then 'VIALOG RIO PRETO'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%PLATINA%SP%') then 'LELOLOG / TUPÃ'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%POMPEIA%SP%') then 'LELOLOG / TUPÃ'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%PONGAI%SP%') then 'BAURU / JAU'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%PONTAL%SP%') then 'RIBEIRÃO'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%PONTALINDA%SP%') then 'VIALOG RIO PRETO'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%PONTES%GESTAL%SP%') then 'VIALOG RIO PRETO'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%PORANGABA%SP%') then 'VIALOG AMERICANA'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%PORTO%FELIZ%SP%') then 'VIALOG AMERICANA'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%PORTO%FERREIRA%SP%') then 'SANTA RITA (MICHELY)'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%POTIRENDABA%SP%') then 'VIALOG RIO PRETO'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%PRADOPOLIS%SP%') then 'VIALOG RIO PRETO'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%PRESIDENTE%BERNARDES%SP%') then 'LELOLOG / TUPÃ'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%PRESIDENTE%EPITACIO%SP%') then 'LELOLOG / TUPÃ'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%PRESIDENTE%PRUDENTE%SP%') then 'LELOLOG / TUPÃ'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%PRESIDENTE%VENCESLAU%SP%') then 'LELOLOG / TUPÃ'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%PROMISSAO%SP%') then 'BAURU / JAU'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%QUADRA%SP%') then 'VIALOG AMERICANA'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%QUATA%SP%') then 'LELOLOG / TUPÃ'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%QUEIROZ%SP%') then 'LELOLOG / TUPÃ'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%QUINTANA%SP%') then 'LELOLOG / TUPÃ'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%RANCHARIA%SP%') then 'LELOLOG / TUPÃ'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%REGENTE%FEIJO%SP%') then 'LELOLOG / TUPÃ'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%REGINOPOLIS%SP%') then 'BAURU / JAU'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%RESTINGA%SP%') then 'FRANCA'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%RIBEIRAO%BONITO%SP%') then 'VIALOG RIO PRETO'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%RIBEIRAO%BRANCO%SP%') then 'EMERSON'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%RIBEIRAO%CORRENTE%SP%') then 'FRANCA'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%RIBEIRAO%DO%SUL%SP%') then 'LELOLOG / TUPÃ'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%RIBEIRAO%DOS%INDIOS%SP%') then 'LELOLOG / TUPÃ'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%RIBEIRAO%PRETO%SP%') then 'RIBEIRÃO'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%RIFAINA%SP%') then 'FRANCA'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%RINCAO%SP%') then 'VIALOG RIO PRETO'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%RINOPOLIS%SP%') then 'LELOLOG / TUPÃ'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%RIO%CLARO%SP%') then 'LEME (JAIR)'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%RIO%DAS%PEDRAS%SP%') then 'VIALOG AMERICANA'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%RIOLANDIA%SP%') then 'VIALOG RIO PRETO'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%ROSANA%SP%') then 'LELOLOG / TUPÃ'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%SABINO%SP%') then 'BAURU / JAU'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%SALES%SP%') then 'VIALOG RIO PRETO'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%SALES%OLIVEIRA%SP%') then 'GUAIRA'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%SALMOURAO%SP%') then 'LELOLOG / TUPÃ'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%SALTINHO%SP%') then 'VIALOG AMERICANA'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%SALTO%SP%') then 'VIALOG AMERICANA'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%SALTO%DE%PIRAPORA%SP%') then 'VIALOG AMERICANA'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%SALTO%GRANDE%SP%') then 'LELOLOG / TUPÃ'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%SANDOVALINA%SP%') then 'LELOLOG / TUPÃ'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%SANTA%ADELIA%SP%') then 'VIALOG RIO PRETO'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%SANTA%ALBERTINA%SP%') then 'VIALOG RIO PRETO'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%SANTA%BARBARA%D%OESTE%SP%') then 'VIALOG AMERICANA'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%SANTA%CRUZ%DA%CONCEICAO%SP%') then 'LEME (JAIR)'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%SANTA%CRUZ%DA%ESPERANCA%SP%') then 'RIBEIRÃO'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%SANTA%CRUZ%DAS%PALMEIRAS%SP%') then 'SANTA RITA (MICHELY)'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%SANTA%CRUZ%DO%RIO%PARDO%SP%') then 'LELOLOG / TUPÃ'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%SANTA%ERNESTINA%SP%') then 'VIALOG RIO PRETO'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%SANTA%FE%DO%SUL%SP%') then 'RISSO'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%SANTA%GERTRUDES%SP%') then 'LEME (JAIR)'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%SANTA%LUCIA%SP%') then 'SÃO CARLOS (MARILI)'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%SANTA%MARIA%DA%SERRA%SP%') then 'ROTA LIMEIRA'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%SANTA%MERCEDES%SP%') then 'LELOLOG / TUPÃ'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%SANTA%RITA%PASSA%QUATRO%SP%') then 'SANTA RITA (MICHELY)'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%SANTA%ROSA%DE%VITERBO%SP%') then 'SANTA RITA (MICHELY)'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%SANTA%SALETE%SP%') then 'VIALOG RIO PRETO'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%SANTO%ANASTACIO%SP%') then 'LELOLOG / TUPÃ'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%SANTO%ANTONIO%DA%ALEGRIA%SP%') then 'SANTA RITA (MICHELY)'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%SANTO%ANTONIO%DE%POSSE%SP%') then 'AMPARO'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%SANTO%ANTONIO%DO%ARACANGUA%SP%') then 'BAURU / JAU'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%SANTO%ANTONIO%DO%JARDIM%SP%') then 'AGUAÍ (DAMARIS)'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%SANTO%ANTONIO%DO%PINHAL%SP%') then 'VALE '
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%SANTOPOLIS%DO%AGUAPEI%SP%') then 'LELOLOG / TUPÃ'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%SAO%BENEDITO%AREIAS%SP%') then 'MOCOCA'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%SAO%BENTO%DO%SAPUCAI%SP%') then 'VALE '
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%SAO%CARLOS%SP%') then 'SÃO CARLOS (MARILI)'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%SAO%JOAO%DA%BOA%VISTA%SP%') then 'AGUAÍ (DAMARIS)'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%SAO%JOAO%DAS%DUAS%PONTES%SP%') then 'VIALOG RIO PRETO'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%SAO%JOAO%DO%PAU%D´ALHO%SP%') then 'LELOLOG / TUPÃ'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%SAO%JOAQUIM%DA%BARRA%SP%') then 'GUAIRA'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%SAO%JOSE%DA%BELA%VISTA%SP%') then 'FRANCA'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%SAO%JOSE%DO%RIO%PARDO%SP%') then 'AGUAÍ (DAMARIS)'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%SAO%JOSE%DO%RIO%PRETO%SP%') then 'VIALOG RIO PRETO'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%SAO%JOSE%DOS%CAMPOS%SP%') then 'VALE '
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%SAO%LUIZ%DO%PARAITINGA%SP%') then 'VALE '
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%SAO%MANUEL%SP%') then 'BAURU / JAU'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%SAO%MIGUEL%ARCANJO%SP%') then 'VIALOG AMERICANA'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%SAO%PAULO%SP%') then 'VIALOG AMERICANA'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%SAO%PEDRO%SP%') then 'VIALOG AMERICANA'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%SAO%PEDRO%DO%TURVO%SP%') then 'LELOLOG / TUPÃ'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%SAO%ROQUE%SP%') then 'VIALOG AMERICANA'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%SAO%SEBAST.%DA%GRAMA%SP%') then 'AGUAÍ (DAMARIS)'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%SAO%SEBASTIAO%SP%') then 'VALE '
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%SAO%SIMAO%SP%') then 'SANTA RITA (MICHELY)'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%SARAPUI%SP%') then 'VIALOG AMERICANA'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%SEBASTIANOPOLIS%DO%SUL%SP%') then 'VIALOG RIO PRETO'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%SERRA%AZUL%SP%') then 'RIBEIRÃO'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%SERRA%NEGRA%SP%') then 'AMPARO'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%SERRANA%SP%') then 'RIBEIRÃO'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%SERTAOZINHO%SP%') then 'RIBEIRÃO'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%SEVERINIA%SP%') then 'VIALOG RIO PRETO'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%SOCORRO%SP%') then 'AMPARO'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%SOROCABA%SP%') then 'VIALOG AMERICANA'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%STA.CRUZ%DAS%PALMEIRAS%SP%') then 'SANTA RITA (MICHELY)'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%SUMARE%SP%') then 'VIALOG AMERICANA'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%TABAPUA%SP%') then 'VIALOG RIO PRETO'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%TABATINGA%SP%') then 'BAURU / JAU'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%TACIBA%SP%') then 'LELOLOG / TUPÃ'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%TAGUAI%SP%') then 'EMERSON'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%TAIACU%SP%') then 'VIALOG RIO PRETO'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%TAIUVA%SP%') then 'VIALOG RIO PRETO'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%TAMBAU%SP%') then 'SANTA RITA (MICHELY)'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%TANABI%SP%') then 'VIALOG RIO PRETO'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%TAPIRAI%SP%') then 'VIALOG AMERICANA'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%TAPIRATIBA%SP%') then 'AGUAÍ (DAMARIS)'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%TAQUARAL%SP%') then 'VIALOG RIO PRETO'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%TAQUARITINGA%SP%') then 'VIALOG RIO PRETO'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%TAQUARITUBA%SP%') then 'EMERSON'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%TARUMA%SP%') then 'LELOLOG / TUPÃ'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%TATUI%SP%') then 'VIALOG AMERICANA'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%TAUBATE%SP%') then 'VALE '
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%TERRA%ROXA%SP%') then 'VIALOG RIO PRETO'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%TIETE%SP%') then 'VIALOG AMERICANA'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%TORRE%DE%PEDRA%SP%') then 'VIALOG AMERICANA'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%TREMEMBE%SP%') then 'VALE '
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%TRES%FRONTEIRAS%SP%') then 'RISSO'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%TUIUTI%SP%') then 'VIALOG AMERICANA'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%TUPA%SP%') then 'LELOLOG / TUPÃ'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%TUPI%PAULISTA%SP%') then 'LELOLOG / TUPÃ'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%TURIUBA%SP%') then 'VIALOG RIO PRETO'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%UBIRAJARA%SP%') then 'LELOLOG / TUPÃ'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%URANIA%SP%') then 'RISSO'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%URU%SP%') then 'LELOLOG / TUPÃ'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%URUPES%SP%') then 'VIALOG RIO PRETO'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%VALENTIM%GENTIL%SP%') then 'VIALOG RIO PRETO'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%VALINHOS%SP%') then 'VIALOG AMERICANA'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%VALPARAISO%SP%') then 'LELOLOG / TUPÃ'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%VARGEM%SP%') then 'VIALOG AMERICANA'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%VARGEM%GRANDE%DO%SUL%SP%') then 'AGUAÍ (DAMARIS)'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%VARGEM%GRANDE%PAULISTA%SP%') then 'VIALOG AMERICANA'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%VARZEA%PAULISTA%SP%') then 'VIALOG AMERICANA'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%VERA%CRUZ%SP%') then 'LELOLOG / TUPÃ'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%VINHEDO%SP%') then 'VIALOG AMERICANA'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%VIRADOURO%SP%') then 'VIALOG RIO PRETO'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%VISTA%ALEGRE%DO%ALTO%SP%') then 'VIALOG RIO PRETO'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%VOTORANTIM%SP%') then 'VIALOG AMERICANA'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%VOTUPORANGA%SP%') then 'VIALOG RIO PRETO'
+WHEN TRANSLATE(TRANSLATE(upper(e.cidade || ' - ' || e.estado), '''', ' '),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç','AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiioooooouuuuc') like upper('%ZACARIAS%SP%') then 'VIALOG RIO PRETO'  
+ELSE 'SEM ROTA'
+        END AS ROTA,
+        
+-- MÊS ATUAL (do dia 1 até ontem)
+sum(CASE WHEN pd.DATAHORA >= TRUNC(SYSDATE, 'MM') 
+          AND pd.DATAHORA < TRUNC(SYSDATE)
+          AND pd.id_tipo = 1 THEN it.quantidade * it.unitario ELSE 0 end) AS visita_mes_atual,
+sum(CASE WHEN pd.DATAHORA >= TRUNC(SYSDATE, 'MM') 
+          AND pd.DATAHORA < TRUNC(SYSDATE)
+          AND pd.id_tipo in (2,3,4,5) THEN it.quantidade * it.unitario ELSE 0 end) AS televendas_mes_atual,
+sum(CASE WHEN pd.DATAHORA >= TRUNC(SYSDATE, 'MM') 
+          AND pd.DATAHORA < TRUNC(SYSDATE)
+          AND pd.id_tipo = 6 THEN it.quantidade * it.unitario ELSE 0 end) AS site_mes_atual,
+sum(CASE WHEN pd.DATAHORA >= TRUNC(SYSDATE, 'MM') 
+          AND pd.DATAHORA < TRUNC(SYSDATE)
+          AND pd.id_tipo = 46 THEN it.quantidade * it.unitario ELSE 0 end) AS app_mes_atual,
+
+sum(CASE WHEN pd.DATAHORA >= ADD_MONTHS(TRUNC(SYSDATE, 'MM'), -1)
+          AND pd.DATAHORA < ADD_MONTHS(TRUNC(SYSDATE, 'MM'), -1) + (TRUNC(SYSDATE) - TRUNC(SYSDATE, 'MM'))
+          AND pd.id_tipo = 1 THEN it.quantidade * it.unitario ELSE 0 end) AS visita_mes_anterior,
+sum(CASE WHEN pd.DATAHORA >= ADD_MONTHS(TRUNC(SYSDATE, 'MM'), -1)
+          AND pd.DATAHORA < ADD_MONTHS(TRUNC(SYSDATE, 'MM'), -1) + (TRUNC(SYSDATE) - TRUNC(SYSDATE, 'MM'))
+          AND pd.id_tipo in (2,3,4,5) THEN it.quantidade * it.unitario ELSE 0 end) AS televendas_mes_anterior,
+sum(CASE WHEN pd.DATAHORA >= ADD_MONTHS(TRUNC(SYSDATE, 'MM'), -1)
+          AND pd.DATAHORA < ADD_MONTHS(TRUNC(SYSDATE, 'MM'), -1) + (TRUNC(SYSDATE) - TRUNC(SYSDATE, 'MM'))
+          AND pd.id_tipo = 6 THEN it.quantidade * it.unitario ELSE 0 end) AS site_mes_anterior,
+sum(CASE WHEN pd.DATAHORA >= ADD_MONTHS(TRUNC(SYSDATE, 'MM'), -1)
+          AND pd.DATAHORA < ADD_MONTHS(TRUNC(SYSDATE, 'MM'), -1) + (TRUNC(SYSDATE) - TRUNC(SYSDATE, 'MM'))
+          AND pd.id_tipo = 46 THEN it.quantidade * it.unitario ELSE 0 end) AS app_mes_anterior
+
+FROM VDPEDIDO pd
+	INNER JOIN vdpeditens it ON pd.idpedido = it.idpedido
+	INNER JOIN GEENDERECO e ON pd.idcliente = e.IDPESSOA AND e.IDGRUPOENDERECO = 1
+WHERE 1 = 1
+  AND coalesce(pd.FG_BONIFICACAO,'N') = 'N'
+  AND (
+    -- Período atual
+    (pd.DATAHORA >= TRUNC(SYSDATE, 'MM') AND pd.DATAHORA < TRUNC(SYSDATE))
+    OR
+    -- Período anterior (mesmo range de dias)
+    (pd.DATAHORA >= ADD_MONTHS(TRUNC(SYSDATE, 'MM'), -1) 
+     AND pd.DATAHORA < ADD_MONTHS(TRUNC(SYSDATE, 'MM'), -1) + (TRUNC(SYSDATE) - TRUNC(SYSDATE, 'MM')))
+  )
+GROUP BY (e.cidade || ' - ' || e.estado)
+)x
+GROUP BY x.rota
+)x
+)x
+)x
+ORDER BY prioridade, x.total_rota DESC
+)x
+)x
+GROUP BY
+  x.rota,
+  x.visita_mes_atual,
+  x.televendas_mes_atual,
+  x.site_mes_atual,
+  x.app_mes_atual,
+  x.total_rota,
+  x.total_rota_anterior,
+  x.total_visita_mes_atual,
+  x.total_televendas_mes_atual,
+  x.total_site_mes_atual,
+  x.total_app_mes_atual,
+  x.total_empresa,
+  x.total_empresa_anterior,
+  x.perc_total_empresa,
+  x.perc_visita,
+  x.perc_televendas,
+  x.perc_site,
+  x.perc_app,
+  x.pct_visita_empresa,
+  x.pct_televendas_empresa,
+  x.pct_site_empresa,
+  x.pct_app_empresa,
+  x.perc_total_anterior_empresa,
+  x.variacao_pp,
+  x.pct_crescimento,
+  x.prioridade,
+  x.mc_liquida_pct,
+  x.repr_vd_pct,
+  x.grupo_mc
+ORDER BY x.prioridade
